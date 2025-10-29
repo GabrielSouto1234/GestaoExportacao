@@ -1,0 +1,1468 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ExportFlow — Sistema de Exportação (Atualizado)</title>
+
+  <!-- Tailwind + Fonts -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <!-- jsPDF + autoTable -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+
+  <!-- SheetJS for Excel import -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <!-- EmailJS (opcional) -->
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@2.6.4/dist/email.min.js"></script>
+
+  <style>
+    :root { --brand-500:#0EA5A4; --violet-600:#7C3AED; --muted:#6b7280; }
+    body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background: linear-gradient(180deg,#f8fafc 0%, #eef2ff 100%); }
+    .sidebar { min-width: 260px; max-width: 320px; }
+    .card { box-shadow: 0 8px 30px rgba(2,6,23,0.06); border-radius: 12px; background: linear-gradient(180deg, #fff, #fbfdff); }
+    .kpi { border-radius: 12px; padding: 18px; }
+    .modal-backdrop { background: rgba(2,6,23,0.45); }
+    .marquee { overflow: hidden; white-space: nowrap; position: relative; background: linear-gradient(90deg,#f1f5f9 0%, #ffffff 100%); border-radius: 8px; padding: 8px 12px; display:flex; align-items:center; gap:8px; }
+    .marquee-content { display:inline-block; animation: slide-left 20s linear infinite; }
+    @keyframes slide-left { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+    .btn { transition: transform .10s; }
+    .btn:hover { transform: translateY(-2px); }
+
+    /* Icon button styles (ordens) */
+    .icon-btn {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      width:40px;
+      height:40px;
+      border-radius:10px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(250,250,250,1));
+      box-shadow: 0 6px 18px rgba(2,6,23,0.06);
+      border: 1px solid rgba(15,23,42,0.06);
+      transition: transform .14s cubic-bezier(.2,.9,.2,1), box-shadow .14s;
+      cursor:pointer;
+      padding:0;
+    }
+    .icon-btn svg { width:18px; height:18px; display:block; }
+    .icon-btn:hover { transform: translateY(-4px) scale(1.03); box-shadow: 0 10px 24px rgba(2,6,23,0.10); }
+    .icon-btn:active { transform: translateY(-1px) scale(.99); box-shadow: 0 6px 12px rgba(2,6,23,0.08); }
+    .icon-btn.primary { background: linear-gradient(90deg,#7C3AED,#0EA5A4); color:#fff; }
+    .icon-btn.warn { background: linear-gradient(90deg,#F97316,#FB7185); color:#fff; }
+    .icon-btn.danger { background: linear-gradient(90deg,#ef4444,#dc2626); color:#fff; }
+    .icon-btn.neutral { background: linear-gradient(180deg,#fff,#f8fafc); color:#334155; }
+    .icon-tooltip { position:relative; display:inline-block; }
+    .icon-tooltip .tt {
+      position:absolute;
+      bottom:calc(100% + 8px);
+      left:50%;
+      transform:translateX(-50%);
+      background:#0f172a;
+      color:white;
+      font-size:12px;
+      padding:6px 8px;
+      border-radius:6px;
+      white-space:nowrap;
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .12s, transform .12s;
+      transform-origin:bottom center;
+      transform: translateX(-50%) translateY(6px);
+    }
+    .icon-tooltip:hover .tt { opacity:1; transform:translateX(-50%) translateY(0); }
+    .pulse { position:relative; }
+    .pulse::after {
+      content: "";
+      position:absolute;
+      inset: -6px;
+      border-radius: 12px;
+      background: radial-gradient(circle at center, rgba(124,58,237,0.12), rgba(14,165,164,0.04));
+      z-index:-1;
+      transform: scale(.95);
+      opacity: 0;
+      transition: opacity .35s, transform .35s;
+    }
+    .pulse:hover::after { opacity:1; transform: scale(1.02); }
+
+    .generated-badge { display:inline-block; padding:4px 8px; border-radius:6px; font-weight:600; font-size:12px; color:#fff; }
+    .generated-yes { background: linear-gradient(90deg,#10B981,#059669); }
+    .generated-no  { background: linear-gradient(90deg,#EF4444,#DC2626); }
+
+    .order-link-unset { background:#ef4444; color:#fff; padding:4px 8px; border-radius:6px; text-decoration:none; }
+    .order-link-set { background:#10B981; color:#fff; padding:4px 8px; border-radius:6px; text-decoration:none; }
+
+    /* order modal animation on generate */
+    .gen-anim { animation: gen-pop .9s ease both; }
+    @keyframes gen-pop {
+      0% { transform: scale(.96); opacity:0.0; }
+      50% { transform: scale(1.04); opacity:1; }
+      100% { transform: scale(1); opacity:1; }
+    }
+
+    .toast {
+      position: fixed;
+      right: 24px;
+      top: 24px;
+      background: linear-gradient(90deg,#0EA5A4,#7C3AED);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(2,6,23,0.18);
+      font-size: 14px;
+      z-index: 9999;
+      transform: translateY(-6px);
+      opacity: 0;
+      transition: opacity .25s, transform .25s;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .banner-not-generated { background: linear-gradient(90deg,#ef4444,#dc2626); color:white; padding:8px 12px; border-radius:8px; display:flex; gap:8px; align-items:center; font-weight:600; }
+
+    .attachment-thumb { width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid #e6e6e6; }
+
+    @media (max-width:900px){
+      .icon-btn { width:36px; height:36px; border-radius:8px; }
+      .icon-btn svg { width:16px; height:16px; }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <div class="flex">
+    <!-- SIDEBAR -->
+    <aside class="sidebar p-6 hidden lg:block">
+      <div class="mb-6 flex items-center gap-3">
+        <div class="w-12 h-12 rounded-xl flex items-center justify-center bg-gradient-to-br from-teal-400 to-violet-500 text-white shadow-lg">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-semibold">ExportFlow Pro</h1>
+          <div class="text-xs text-slate-500">Sistema de Exportação</div>
+        </div>
+      </div>
+
+      <nav class="space-y-2">
+        <button onclick="goTo('dashboard')" class="w-full text-left px-4 py-3 rounded-lg hover:bg-slate-50 text-sm font-medium flex items-center gap-3">🏠 Dashboard</button>
+        <button onclick="goTo('orders')" class="w-full text-left px-4 py-3 rounded-lg hover:bg-slate-50 text-sm font-medium flex items-center gap-3">📦 Ordens</button>
+        <button onclick="goTo('shipments')" class="w-full text-left px-4 py-3 rounded-lg hover:bg-slate-50 text-sm font-medium flex items-center gap-3">🚢 Embarques</button>
+
+        <div class="mt-4 text-xs text-slate-400">Cadastros</div>
+        <div class="flex gap-2">
+          <button onclick="openClientModal(null)" class="w-full text-left px-4 py-3 rounded-lg hover:bg-slate-50 text-sm font-medium flex items-center gap-3">👤 Novo Cliente</button>
+          <button title="Ver lista" onclick="openClientList()" class="px-3 py-3 rounded-lg hover:bg-slate-50 bg-slate-50"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 6h18M3 12h18M3 18h18" stroke="#334155" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+        </div>
+
+        <div class="mt-2 flex gap-2">
+          <button onclick="openProductModal(null)" class="w-full text-left px-4 py-3 rounded-lg hover:bg-slate-50 text-sm font-medium flex items-center gap-3">📦 Novo Produto</button>
+          <button title="Ver lista" onclick="openProductList()" class="px-3 py-3 rounded-lg hover:bg-slate-50 bg-slate-50"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 6h18M3 12h18M3 18h18" stroke="#334155" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+        </div>
+
+        <button onclick="openNewOrder()" class="w-full text-left px-4 py-3 mt-3 bg-gradient-to-r from-teal-400 to-violet-500 text-white rounded-lg font-semibold">+ Nova Ordem</button>
+      </nav>
+
+      <div class="mt-auto text-xs text-slate-400 pt-6">
+        Versão 1.4 • Ambiente: Homolog
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <main class="flex-1 p-6">
+
+      <!-- TOPBAR -->
+      <div class="flex items-center justify-between gap-4 mb-4">
+        <div class="flex items-center gap-4">
+          <div class="hidden lg:block">
+            <input id="searchInput" placeholder="Pesquisar pedidos, BL, cliente..." class="w-96 px-4 py-2 rounded-xl shadow-sm border bg-white focus:outline-none" />
+          </div>
+          <div class="text-sm text-slate-500 hidden md:block" id="ptaxDisplayTop">PTAX: Carregando...</div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="mr-2 text-right">
+            <div class="text-xs text-slate-500">Usuário</div>
+            <div class="font-medium">Gabriel</div>
+          </div>
+          <img src="https://avatars.dicebear.com/api/initials/gabriel.svg" class="w-10 h-10 rounded-full" alt="avatar" />
+        </div>
+      </div>
+
+      <!-- MARQUEE GLOBAL -->
+      <div id="clientMarquee" class="marquee hidden mb-4">
+        <div class="marquee-content" id="clientMarqueeContent"></div>
+        <button onclick="hideClientMarquee()" class="ml-4 text-xs bg-slate-100 px-2 py-1 rounded">Fechar</button>
+      </div>
+
+      <!-- TOAST -->
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+      <!-- PAGES: Dashboard / Orders / Shipments -->
+      <section id="page-dashboard">
+        <!-- Dashboard KPIs & Charts -->
+        <div class="grid grid-cols-1 xl:grid-cols-4 gap-6 mb-6">
+
+          <div class="card p-4 kpi">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-xs text-slate-400">Total de Ordens</div>
+                <div id="kpiTotalOrders" class="text-2xl font-semibold">0</div>
+              </div>
+              <div class="p-3 rounded-lg bg-slate-50">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M3 12h18" stroke="#0EA5A4" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </div>
+            </div>
+            <div class="mt-3 text-sm text-slate-500">Visão geral das ordens cadastradas</div>
+          </div>
+
+          <div class="card p-4 kpi">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-xs text-slate-400">Em Atraso</div>
+                <div id="kpiDelayed" class="text-2xl font-semibold text-red-600">0</div>
+              </div>
+              <div class="p-3 rounded-lg bg-red-50">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M12 8v4l3 3" stroke="#EF4444" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </div>
+            </div>
+            <div class="mt-3 text-sm text-slate-500">Ordens com status "Em Atraso"</div>
+          </div>
+
+          <div class="card p-4 kpi">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-xs text-slate-400">Receita Total (USD)</div>
+                <div id="kpiRevenue" class="text-2xl font-semibold">USD 0.00</div>
+              </div>
+              <div class="p-3 rounded-lg bg-slate-50">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M3 12h18" stroke="#7C3AED" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </div>
+            </div>
+            <div class="mt-3 text-sm text-slate-500">Soma dos valores das ordens</div>
+          </div>
+
+          <div class="card p-4 kpi">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-xs text-slate-400">Média Processamento (dias)</div>
+                <div id="kpiAvgTime" class="text-2xl font-semibold">0 dias</div>
+              </div>
+              <div class="p-3 rounded-lg bg-slate-50">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M12 8v4l3 3" stroke="#0EA5A4" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </div>
+            </div>
+            <div class="mt-3 text-sm text-slate-500">Tempo médio de processamento</div>
+          </div>
+
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+          <div class="card p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold">Distribuição de Status</h3>
+              <div class="text-xs text-slate-500">Percentual por status</div>
+            </div>
+            <canvas id="statusChart" height="220"></canvas>
+          </div>
+
+          <div class="card p-4 lg:col-span-2">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold">Evolução de Ordens (mensal)</h3>
+              <div class="text-xs text-slate-500">Ordens criadas por mês</div>
+            </div>
+            <canvas id="temporalChart" height="220"></canvas>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="card p-4 lg:col-span-2">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold">Ordens Recentes</h3>
+              <div class="text-xs text-slate-500">Últimas 10</div>
+            </div>
+            <div id="recentOrdersList" class="space-y-2 max-h-72 overflow-auto"></div>
+          </div>
+
+          <aside class="card p-4">
+            <h4 class="font-semibold mb-2">Repositório rápido</h4>
+            <div id="quickDocs" class="text-sm text-slate-600 space-y-2"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ORDERS PAGE -->
+      <section id="page-orders" class="hidden">
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="text-xl font-semibold">Ordens</h2>
+          <div class="flex items-center gap-2">
+            <select id="filterStatus" class="p-2 rounded border bg-white text-sm"><option value="">Todos os status</option></select>
+            <button id="btnClearFilters" class="px-3 py-2 bg-gray-100 rounded">Limpar</button>
+            <button onclick="openNewOrder()" class="px-3 py-2 bg-violet-600 text-white rounded">+ Nova Ordem</button>
+          </div>
+        </div>
+
+        <div class="card p-4">
+          <div id="ordersTableWrapper" class="overflow-auto"></div>
+        </div>
+      </section>
+
+      <!-- SHIPMENTS -->
+      <section id="page-shipments" class="hidden">
+        <h2 class="text-xl font-semibold mb-4">Embarques</h2>
+        <div class="card p-4">
+          <div id="shipmentsList">Lista de embarques (agrupamento por container/BL)</div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ========== MODALS (CLIENT / PRODUCT / ORDER / ADVANCE / GENERATE / ATTACH) ========== -->
+  <!-- (Client/Product modals are same as previous code - omitted here for brevity in comment) -->
+
+  <!-- CLIENT MODAL -->
+  <div id="modalClient" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-40">
+    <div class="bg-white rounded-2xl w-full max-w-2xl p-6 shadow-lg">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="clientModalTitle" class="text-lg font-semibold">Cadastrar Cliente</h3>
+        <div class="flex items-center gap-2"><button title="Abrir lista de clientes" onclick="openClientList()" class="px-2 py-1 rounded bg-slate-100">Lista</button><button onclick="closeClientModal()" class="text-slate-500">Fechar ✕</button></div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div><label class="text-sm">Nome do cliente</label><input id="client_name" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">CNPJ</label><input id="client_cnpj" class="w-full p-2 border rounded-md" /></div>
+
+        <div class="flex items-center gap-2"><input id="client_ex_direto" type="checkbox" /><label class="text-sm">EX DIRETO</label></div>
+        <div id="rucNote" class="hidden"><div class="p-2 bg-yellow-50 border rounded text-sm">RUC</div></div>
+
+        <div><label class="text-sm">Endereço</label><input id="client_address" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Cidade</label><input id="client_city" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">País</label><input id="client_country" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Responsável</label><input id="client_responsible" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Vendedor</label><input id="client_seller" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">E-mail do cliente</label><input id="client_email" type="email" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Contato</label><input id="client_contact" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">E-mail do vendedor</label><input id="client_seller_email" type="email" class="w-full p-2 border rounded-md" /></div>
+
+        <div class="md:col-span-2">
+          <label class="text-sm">Observações</label>
+          <textarea id="client_notes" class="w-full p-2 border rounded-md" rows="3"></textarea>
+        </div>
+      </div>
+
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="btnClientHistory" class="px-3 py-2 bg-gray-100 rounded">Histórico</button>
+        <button id="btnClientCancel" class="px-3 py-2 bg-gray-200 rounded" onclick="closeClientModal()">Cancelar</button>
+        <button id="btnClientSave" class="px-3 py-2 bg-green-600 text-white rounded">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLIENT LIST -->
+  <div id="modalClientList" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-40">
+    <div class="bg-white rounded-xl w-full max-w-3xl p-6 shadow-lg">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">Lista de Clientes</h3>
+        <button onclick="closeClientList()" class="text-slate-500">Fechar</button>
+      </div>
+      <div id="clientListContent" class="max-h-72 overflow-auto"></div>
+    </div>
+  </div>
+
+  <!-- CLIENT VIEW -->
+  <div id="modalClientView" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-40">
+    <div class="bg-white rounded-xl w-full max-w-2xl p-6 shadow-lg">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="clientViewName" class="text-lg font-semibold">Cliente</h3>
+        <div>
+          <button onclick="editClientFromView()" title="Editar" class="px-3 py-2 bg-yellow-100 rounded mr-2">Editar</button>
+          <button onclick="document.getElementById('modalClientView').classList.add('hidden')" class="text-slate-500">Fechar</button>
+        </div>
+      </div>
+      <div id="clientViewBody" class="text-sm"></div>
+    </div>
+  </div>
+
+  <!-- PRODUCT MODAL -->
+  <div id="modalProduct" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-40">
+    <div class="bg-white rounded-xl w-full max-w-2xl p-6 shadow-lg overflow-auto max-h-[85vh]">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="productModalTitle" class="text-lg font-semibold">Cadastrar Produto</h3>
+        <div class="flex items-center gap-2">
+          <button title="Abrir lista" onclick="openProductList()" class="px-2 py-1 rounded bg-slate-100">Lista</button>
+          <button onclick="closeProductModal()" class="text-slate-500">Fechar</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <div><label class="text-sm">Código</label><input id="product_code" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Nome</label><input id="product_name" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Peso líquido (kg)</label><input id="product_weight" type="number" step="0.01" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Valor unitário (USD) — 4 casas</label><input id="product_price" type="number" step="0.0001" class="w-full p-2 border rounded-md" /></div>
+      </div>
+
+      <div class="border-t pt-4">
+        <h4 class="font-medium mb-2">Importar produtos via Excel</h4>
+        <div class="text-sm text-slate-500 mb-2">Formato: Coluna B → alias, C → código, D → nome, G → valor (BRL). Será convertido para USD com PTAX.</div>
+        <div class="flex items-center gap-2 mb-3">
+          <input id="productExcel" type="file" accept=".xlsx,.xls" />
+          <button id="btnPreviewImport" class="px-3 py-2 bg-blue-600 text-white rounded">Preview</button>
+          <button id="btnSaveImport" class="px-3 py-2 bg-green-600 text-white rounded">Importar e Salvar</button>
+        </div>
+        <div id="importPreview" class="max-h-44 overflow-auto border rounded p-2 text-sm"></div>
+      </div>
+
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="btnProductCancel" class="px-3 py-2 bg-gray-200 rounded">Cancelar</button>
+        <button id="btnProductSave" class="px-3 py-2 bg-green-600 text-white rounded">Salvar Produto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRODUCT LIST -->
+  <div id="modalProductList" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-40">
+    <div class="bg-white rounded-xl w-full max-w-3xl p-6 shadow-lg">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">Lista de Produtos</h3>
+        <button onclick="closeProductList()" class="text-slate-500">Fechar</button>
+      </div>
+      <div id="productListContent" class="max-h-72 overflow-auto"></div>
+    </div>
+  </div>
+
+  <!-- ORDER MODAL (detalhado) -->
+  <div id="modalOrder" class="hidden fixed inset-0 modal-backdrop flex items-start justify-center overflow-auto p-6 z-50">
+    <div id="modalOrderInner" class="bg-white rounded-2xl w-full max-w-4xl p-6 shadow-lg fade-in">
+      <!-- Top banner: ORDEM NÃO GERADA -->
+      <div id="orderNotGeneratedBanner" class="banner-not-generated mb-3 hidden">
+        <div>ORDEM NÃO GERADA</div>
+      </div>
+
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h3 class="text-xl font-semibold">Ordem <span id="orderModalId">—</span></h3>
+          <div class="text-sm text-slate-500" id="orderModalSub">Status: <span id="orderModalStatus">—</span></div>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+          <div class="text-right mr-4">
+            <div class="text-xs text-slate-500">Total (USD)</div>
+            <div id="modalOrderTotalUSD" class="text-lg font-semibold">USD 0.00</div>
+          </div>
+          <button onclick="closeOrderModal()" class="px-3 py-2 bg-gray-200 rounded">Fechar</button>
+        </div>
+      </div>
+
+      <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label class="text-sm">Número da Ordem (editável)</label>
+          <input id="order_id_edit" class="w-full p-2 border rounded-md" />
+        </div>
+        <div>
+          <label class="text-sm">E-mail responsável (notificações)</label>
+          <input id="order_responsible_email" class="w-full p-2 border rounded-md" placeholder="responsavel@empresa.com" />
+        </div>
+
+        <div>
+          <label class="text-sm">Cliente</label>
+          <select id="order_client" class="w-full p-2 border rounded-md"><option value="">-- selecione --</option></select>
+        </div>
+        <div>
+          <label class="text-sm">País</label>
+          <input id="order_country" class="w-full p-2 border rounded-md" />
+        </div>
+
+        <div>
+          <label class="text-sm">Modal</label>
+          <select id="order_modal" class="w-full p-2 border rounded-md"><option value="">Selecione</option><option value="Marítimo">Marítimo</option><option value="Rodoviário">Rodoviário</option><option value="Aéreo">Aéreo</option></select>
+        </div>
+        <div>
+          <label class="text-sm">ETA</label>
+          <input id="order_eta" type="date" class="w-full p-2 border rounded-md" />
+        </div>
+
+        <div>
+          <label class="text-sm">Container</label>
+          <input id="order_container" class="w-full p-2 border rounded-md" />
+        </div>
+        <div>
+          <label class="text-sm">BL</label>
+          <input id="order_bl" class="w-full p-2 border rounded-md" />
+        </div>
+
+        <div>
+          <label class="text-sm">Idioma Proforma</label>
+          <select id="order_proforma_lang" class="w-full p-2 border rounded-md"><option value="pt">Português</option><option value="es">Español</option><option value="en">English</option></select>
+        </div>
+        <div class="flex items-center gap-2">
+          <!-- AVANÇAR (ícone) -->
+          <div class="icon-tooltip pulse">
+            <button id="btnOpenAdvance" class="icon-btn primary" title="Avançar Etapa" aria-label="Avançar Etapa">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="tt">Avançar</div>
+          </div>
+
+          <!-- SALVAR (ícone) -->
+          <div class="icon-tooltip">
+            <button id="btnOrderSave" class="icon-btn primary" title="Salvar Ordem" aria-label="Salvar Ordem">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M5 12l4 4L19 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="tt">Salvar</div>
+          </div>
+
+          <!-- GERAR (ícone) -->
+          <div class="icon-tooltip">
+            <button id="btnOrderGenerate" class="icon-btn warn" title="Gerar Ordem" aria-label="Gerar Ordem">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 2v20M5 9h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="tt">Gerar</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="orderClientInfo" class="mt-4 p-3 bg-slate-50 rounded-md text-sm text-right"><div class="text-sm text-slate-500">Nenhum cliente selecionado</div></div>
+
+      <!-- itens -->
+      <div class="mt-4">
+        <div class="flex items-center justify-between mb-2">
+          <h4 class="font-medium">Itens</h4>
+          <div>
+            <button id="btnAddProductToOrder" class="px-3 py-1 bg-blue-600 text-white rounded">+ Adicionar Produto</button>
+          </div>
+        </div>
+
+        <div class="overflow-auto">
+          <table class="w-full text-sm">
+            <thead class="text-xs text-slate-500 text-left">
+              <tr><th>Código</th><th>Produto</th><th>Qtd</th><th>Valor Unit. (USD)</th><th>Total Item (USD)</th><th>Ações</th></tr>
+            </thead>
+            <tbody id="orderItemsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <label class="text-sm">Observação (aparece na Proforma)</label>
+        <textarea id="order_proforma_note" class="w-full p-2 border rounded-md" rows="2" placeholder="Observações que aparecerão na proforma..."></textarea>
+      </div>
+
+      <!-- attachments: aparece apenas se gerada -->
+      <div id="orderAttachmentsArea" class="mt-4 hidden">
+        <div class="flex items-center justify-between">
+          <h4 class="font-medium">Anexos (documentos / fotos)</h4>
+          <div class="text-xs text-slate-500">Anexe PDFs ou imagens</div>
+        </div>
+        <div class="mt-2 flex items-center gap-2">
+          <input id="orderAttachmentsInput" type="file" accept="image/*,application/pdf" multiple />
+          <button id="btnUploadAttachments" class="px-3 py-2 bg-green-600 text-white rounded">Upload</button>
+        </div>
+        <div id="orderAttachmentsList" class="mt-3 flex gap-3 flex-wrap"></div>
+      </div>
+
+      <div class="mt-4 flex items-center justify-between gap-4">
+        <div class="text-sm text-slate-600">
+          <div><span class="flag">🇺🇸</span> Total USD: <strong id="modalTotalUSDText">USD 0.00</strong></div>
+          <div class="mt-1"><span class="flag">🇧🇷</span> Total BRL: <strong id="modalTotalBRLText">R$ 0,0000</strong></div>
+          <div class="mt-2 text-xs text-slate-500">Histórico da Ordem:</div>
+          <div id="orderHistory" class="mt-1 text-xs text-slate-500 max-h-28 overflow-auto"></div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <div class="icon-tooltip">
+            <button id="btnOrderProforma2" class="icon-btn neutral" title="Abrir Proforma" aria-label="Abrir Proforma">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <div class="tt">Proforma</div>
+          </div>
+
+          <!-- EXCLUIR -->
+          <div class="icon-tooltip">
+            <button id="btnOrderDelete" class="icon-btn danger" title="Excluir Ordem" aria-label="Excluir Ordem">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M3 6h18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M8 6v14a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            </button>
+            <div class="tt">Excluir</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GENERATE CONFIRM MODAL -->
+  <div id="modalGenerateConfirm" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-50">
+    <div class="bg-white rounded-xl p-6 shadow-lg w-full max-w-md">
+      <div class="flex items-center justify-between">
+        <h4 class="font-semibold">Gerar Ordem</h4>
+        <button onclick="closeGenerateModal()" class="text-slate-500">Fechar</button>
+      </div>
+      <div class="mt-3 text-sm">
+        <div>Número: <strong id="genOrderId">—</strong></div>
+        <div class="mt-1">Cliente: <strong id="genClientName">—</strong></div>
+        <div class="mt-1">Data: <strong id="genDate">—</strong></div>
+      </div>
+      <div class="mt-4 flex justify-end gap-2">
+        <button onclick="closeGenerateModal()" class="px-3 py-2 bg-gray-200 rounded">Cancelar</button>
+        <button id="btnConfirmGenerate" class="px-3 py-2 bg-green-600 text-white rounded">Confirmar e Enviar E-mail</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD PRODUCT MODAL (same) -->
+  <div id="modalAddProduct" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-40">
+    <div class="bg-white rounded-xl w-full max-w-md p-6 shadow-lg">
+      <div class="flex items-center justify-between mb-3">
+        <h4 class="font-semibold">Adicionar Produto por Código</h4>
+        <button onclick="closeAddProductModal()" class="text-slate-500">Fechar</button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3">
+        <div><label class="text-sm">Código</label><input id="addprod_code" class="w-full p-2 border rounded-md" /></div>
+        <div><label class="text-sm">Nome (autopreenchimento)</label><input id="addprod_name" readonly class="w-full p-2 border rounded-md bg-slate-50" /></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="text-sm">Qtd</label><input id="addprod_qty" type="number" min="1" value="1" class="w-full p-2 border rounded-md" /></div>
+          <div><label class="text-sm">Valor unit. (USD) — 4 casas</label><input id="addprod_unit" type="number" step="0.0001" class="w-full p-2 border rounded-md" /></div>
+          <div><label class="text-sm">Peso (kg)</label><input id="addprod_weight" type="number" step="0.01" class="w-full p-2 border rounded-md" /></div>
+        </div>
+      </div>
+
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="btnAddprodCancel" class="px-3 py-2 bg-gray-200 rounded">Cancelar</button>
+        <button id="btnAddprodConfirm" class="px-3 py-2 bg-green-600 text-white rounded">Adicionar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADVANCE STAGE MODAL -->
+  <div id="modalAdvance" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-6 z-50">
+    <div class="bg-white rounded-xl w-full max-w-xl p-6 shadow-lg animate-confirm">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">Avançar Etapa — Ordem <span id="advanceOrderId">—</span></h3>
+        <button onclick="closeAdvanceModal()" class="text-slate-500">Fechar</button>
+      </div>
+
+      <div>
+        <label class="text-sm">Data do acontecimento</label>
+        <input id="advance_date" type="date" class="w-full p-2 border rounded-md mb-3" />
+        <div id="advanceStagesBox" class="mb-3"></div>
+        <label class="text-sm">Observação</label>
+        <textarea id="advance_obs" class="w-full p-2 border rounded-md" rows="3"></textarea>
+      </div>
+
+      <div class="mt-4 flex justify-end gap-2">
+        <button onclick="closeAdvanceModal()" class="px-3 py-2 bg-gray-200 rounded">Cancelar</button>
+        <button id="btnAdvanceConfirm" class="px-3 py-2 bg-green-600 text-white rounded">OK • Avançar e Enviar E-mail</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================
+       SCRIPT: lógica completa (storage, PTAX, UI, import, proforma, emails, marquee)
+       ========================= -->
+  <script>
+  /*************************************************************************
+   * ExportFlow Pro - Atualizado 1.4:
+   * - Selecionar cliente preenche país automaticamente no modal da ordem
+   * - Gerar Ordem: botão, confirmação, email, animação, marcar gerada
+   * - Ordem não gerada: faixa vermelha no topo do modal; link vermelho na lista
+   * - Ordem gerada: pode anexar documentos/fotos
+   *************************************************************************/
+
+  /* ========== CONFIG ========== */
+  const EMAILJS_USER_ID = '';      // opcional: preencha para EmailJS
+  const EMAILJS_SERVICE_ID = '';
+  const EMAILJS_TEMPLATE_ID = '';
+  if(EMAILJS_USER_ID && window.emailjs) try { emailjs.init(EMAILJS_USER_ID); } catch(e){ console.warn(e); }
+
+  const KEY_CLIENTS = 'exportflow_clients_pro';
+  const KEY_PRODUCTS = 'exportflow_products_pro';
+  const KEY_ORDERS = 'exportflow_orders_pro';
+  const STAGES = ['Criada','Separada/Picked','Embarque Agendado','Carregado/Loaded','Em Trânsito','Em Atraso','Desembarcado/Delivered'];
+
+  // PTAX
+  let PTAX_USD = 5.3720; // default fallback
+
+  /* Flags */
+  let showObsOnCreate = false;
+  let currentOpenOrderId = null;
+
+  /* ========== HELPERS ========== */
+  const $ = id => document.getElementById(id);
+  function read(key){ try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e){ return []; } }
+  function save(key, data){ localStorage.setItem(key, JSON.stringify(data)); }
+  function esc(s=''){ const d=document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function nowISO(){ return new Date().toISOString(); }
+  function toNumberFlexible(v){ if(v===undefined||v===null) return 0; if(typeof v === 'number') return v; const s = String(v).replace(/\./g,'').replace(',','.').replace(/[^\d\.\-]/g,''); return parseFloat(s)||0; }
+  function fmtBR4(n){ const v = Number(n)||0; return v.toFixed(4).replace('.',','); }
+  function fmtUSD4(n){ const v = Number(n)||0; return v.toFixed(4); }
+  function fmtUSD2(n){ const v = Number(n)||0; return v.toFixed(2); }
+  function formatDateBR(isoOrDate){ if(!isoOrDate) return ''; const d = (typeof isoOrDate === 'string') ? new Date(isoOrDate) : new Date(isoOrDate); if(isNaN(d)) return isoOrDate; const dd = String(d.getDate()).padStart(2,'0'); const mm = String(d.getMonth()+1).padStart(2,'0'); const yyyy = d.getFullYear(); return `${dd}/${mm}/${yyyy}`; }
+
+  /* ========== PTAX FETCH ========== */
+  async function fetchPTAXToday(){
+    try{
+      const today = new Date().toISOString().slice(0,10).split('-');
+      const formatted = `${today[1]}-${today[2]}-${today[0]}`; // MM-DD-YYYY
+      const urlUSD = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.10813/dados?formato=json&dataInicial=${formatted}&dataFinal=${formatted}`;
+      const res = await fetch(urlUSD);
+      const data = await res.json();
+      if(Array.isArray(data) && data.length) PTAX_USD = parseFloat(data[0].valor);
+    } catch(e){
+      console.warn('PTAX fetch failed', e);
+    } finally {
+      $('ptaxDisplayTop').textContent = `PTAX: USD R$ ${fmtBR4(PTAX_USD)}`;
+    }
+  }
+
+  /* ========== SEED DEMO ========== */
+  function seedIfEmpty(){
+    if(!read(KEY_PRODUCTS).length) save(KEY_PRODUCTS, [
+      { code:'P-100', conome:'Lixas', name:'Lixa 80', weight:0.12, unitPrice:0.3500 },
+      { code:'P-120', conome:'Lixas', name:'Lixa 120', weight:0.10, unitPrice:0.2800 }
+    ]);
+    if(!read(KEY_CLIENTS).length) save(KEY_CLIENTS, [
+      { id:'CLT-1001', name:'Importadora XYZ', cnpj:'12.345.678/0001-99', ex_direto:false, address:'Rua A, 100', city:'São Paulo', country:'Brasil', responsible:'João', seller:'Marcos', email:'cliente@xyz.com', contact:'(11)99999-9999', seller_email:'vendedor@empresa.com', notes:'Observação: cliente com atendimento especial. Conferir embalagem.', history:[{ts:nowISO(), action:'Criado'}] }
+    ]);
+    if(!read(KEY_ORDERS).length) save(KEY_ORDERS, []);
+  }
+
+  /* ========== NAVIGATION ========== */
+  let currentView = 'dashboard';
+  function goTo(page){
+    document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));
+    if(page==='dashboard') $('page-dashboard').classList.remove('hidden');
+    if(page==='orders') { $('page-orders').classList.remove('hidden'); renderOrdersTable(); }
+    if(page==='shipments') $('page-shipments').classList.remove('hidden');
+    currentView = page;
+    renderDashboard();
+  }
+
+  /* ========== CLIENT CRUD + UI ========== */
+  let editingClientId = null;
+  function openClientModal(editId=null){
+    editingClientId = editId;
+    $('clientModalTitle').textContent = editId ? 'Editar Cliente' : 'Cadastrar Cliente';
+    ['client_name','client_cnpj','client_address','client_city','client_country','client_responsible','client_seller','client_email','client_contact','client_seller_email','client_notes'].forEach(id=>$(id).value='');
+    $('client_ex_direto').checked = false; $('rucNote').classList.add('hidden');
+    if(editId){
+      const clients = read(KEY_CLIENTS); const c = clients.find(x=>x.id===editId);
+      if(c){ $('client_name').value=c.name||''; $('client_cnpj').value=c.cnpj||''; $('client_address').value=c.address||''; $('client_city').value=c.city||''; $('client_country').value=c.country||''; $('client_responsible').value=c.responsible||''; $('client_seller').value=c.seller||''; $('client_email').value=c.email||''; $('client_contact').value=c.contact||''; $('client_seller_email').value=c.seller_email||''; $('client_notes').value=c.notes||''; $('client_ex_direto').checked = !!c.ex_direto; if(c.ex_direto) $('rucNote').classList.remove('hidden'); }
+    }
+    $('modalClient').classList.remove('hidden');
+  }
+  function closeClientModal(){ editingClientId=null; $('modalClient').classList.add('hidden'); }
+
+  $('btnClientSave').addEventListener('click', ()=>{
+    const name = $('client_name').value.trim(); if(!name) return alert('Nome do cliente obrigatório.');
+    const cnpj = $('client_cnpj').value.trim(); const ex = $('client_ex_direto').checked;
+    const address = $('client_address').value.trim(); const city = $('client_city').value.trim(); const country = $('client_country').value.trim();
+    const responsible = $('client_responsible').value.trim(); const seller = $('client_seller').value.trim();
+    const email = $('client_email').value.trim(); const contact = $('client_contact').value.trim(); const seller_email = $('client_seller_email').value.trim();
+    const notes = $('client_notes').value.trim();
+    const clients = read(KEY_CLIENTS);
+    if(!editingClientId){
+      const id = 'CLT-' + (clients.length + 1001);
+      const c = { id, name, cnpj, ex_direto: ex, address, city, country, responsible, seller, email, contact, seller_email, notes, history:[{ts:nowISO(), action:'Criado'}] };
+      clients.push(c); save(KEY_CLIENTS, clients); alert('Cliente criado: ' + id);
+    } else {
+      const idx = clients.findIndex(x=>x.id===editingClientId);
+      if(idx===-1) return alert('Cliente não encontrado.');
+      const before = JSON.parse(JSON.stringify(clients[idx]));
+      clients[idx] = {...clients[idx], name, cnpj, ex_direto: ex, address, city, country, responsible, seller, email, contact, seller_email, notes};
+      const changed = [];
+      ['name','cnpj','ex_direto','address','city','country','responsible','seller','email','contact','seller_email','notes'].forEach(k=>{ if(String(before[k]||'') !== String(clients[idx][k]||'')) changed.push(k); });
+      clients[idx].history = clients[idx].history || []; clients[idx].history.push({ ts: nowISO(), action: 'Atualizado', changed });
+      save(KEY_CLIENTS, clients);
+      alert('Cliente atualizado.');
+    }
+    closeClientModal(); renderClientsForList(); renderClientsDropdownsForOrder(); renderOrdersTable(); renderDashboard();
+  });
+
+  $('client_ex_direto').addEventListener('change', (e)=> { if(e.target.checked) $('rucNote').classList.remove('hidden'); else $('rucNote').classList.add('hidden'); });
+
+  // CLIENT LIST
+  function openClientList(){ renderClientsForList(); $('modalClientList').classList.remove('hidden'); }
+  function closeClientList(){ $('modalClientList').classList.add('hidden'); }
+  function renderClientsForList(){
+    const clients = read(KEY_CLIENTS);
+    const el = $('clientListContent');
+    if(!clients.length) { el.innerHTML = '<div class="text-sm text-slate-500">Nenhum cliente cadastrado.</div>'; return; }
+    el.innerHTML = clients.map(c=>`<div class="p-3 border-b flex items-center justify-between"><div><div class="font-medium">${esc(c.name)}</div><div class="text-xs text-slate-500">${esc(c.cnpj)} • ${esc(c.city||'')}</div></div><div class="flex gap-2"><button onclick="viewClient('${c.id}')" class="px-2 py-1 bg-slate-100 rounded">Abrir</button><button onclick="openClientModal('${c.id}')" class="px-2 py-1 bg-yellow-100 rounded">Editar</button></div></div>`).join('');
+  }
+
+  function viewClient(id){
+    const c = read(KEY_CLIENTS).find(x=>x.id===id);
+    if(!c) return alert('Cliente não encontrado.');
+    $('clientViewName').textContent = c.name || 'Cliente';
+    $('clientViewBody').innerHTML = `<div><strong>CNPJ:</strong> ${esc(c.cnpj||'-')}</div><div><strong>Endereço:</strong> ${esc(c.address||'-')} — ${esc(c.city||'-')} / ${esc(c.country||'-')}</div><div><strong>Responsável:</strong> ${esc(c.responsible||'-')}</div><div><strong>Vendedor:</strong> ${esc(c.seller||'-')} • ${esc(c.seller_email||'-')}</div><div class="mt-2"><strong>Observações:</strong><div class="text-sm mt-1">${esc(c.notes||'')}</div></div><div class="mt-3 text-xs text-slate-400">Histórico:</div><div class="mt-1 text-xs text-slate-500 max-h-36 overflow-auto">${(c.history||[]).slice().reverse().map(h=>`<div class="mb-1">[${formatDateBR(h.ts)}] ${esc(h.action)} ${(h.changed?'- '+h.changed.join(', '):'')}</div>`).join('')}</div>`;
+    $('modalClientView').classList.remove('hidden');
+  }
+
+  function editClientFromView(){
+    const name = $('clientViewName').textContent;
+    const clients = read(KEY_CLIENTS); const c = clients.find(x=>x.name===name);
+    if(!c) return alert('Cliente não encontrado.');
+    $('modalClientView').classList.add('hidden');
+    openClientModal(c.id);
+  }
+
+  /* ========== PRODUCTS CRUD + IMPORT ========== */
+  let editingProductCode = null;
+  function openProductModal(editCode=null){
+    editingProductCode = editCode;
+    $('productModalTitle').textContent = editCode ? 'Editar Produto' : 'Cadastrar Produto';
+    ['product_code','product_name','product_weight','product_price'].forEach(id=>$(id).value='');
+    $('importPreview').innerHTML = '';
+    if(editCode){
+      const prods = read(KEY_PRODUCTS); const p = prods.find(x=>x.code===editCode);
+      if(p){ $('product_code').value = p.code; $('product_name').value = p.name; $('product_weight').value = p.weight||''; $('product_price').value = Number(p.unitPrice||0).toFixed(4); }
+    }
+    $('modalProduct').classList.remove('hidden');
+  }
+  function closeProductModal(){ editingProductCode=null; $('modalProduct').classList.add('hidden'); }
+
+  $('btnProductSave').addEventListener('click', ()=>{
+    const code = $('product_code').value.trim(); if(!code) return alert('Código obrigatório.');
+    const name = $('product_name').value.trim(); const weight = Number($('product_weight').value) || 0; const price = Number($('product_price').value) || 0;
+    const prods = read(KEY_PRODUCTS); const idx = prods.findIndex(p=>p.code===code);
+    if(idx === -1) { prods.push({ code, conome:'', name, weight, unitPrice: price }); alert('Produto criado.'); }
+    else { prods[idx] = {...prods[idx], name, weight, unitPrice: price }; alert('Produto atualizado.'); }
+    save(KEY_PRODUCTS, prods); closeProductModal(); renderProductsForList(); renderProductsDropdowns(); renderOrdersTable(); renderDashboard();
+  });
+  $('btnProductCancel').addEventListener('click', closeProductModal);
+
+  // Excel import handlers
+  let lastImportPreview = [];
+  $('btnPreviewImport').addEventListener('click', ()=> {
+    const f = $('productExcel').files[0];
+    if(!f) return alert('Selecione um arquivo Excel primeiro.');
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const data = e.target.result;
+      const wb = XLSX.read(data, {type:'binary'});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, {header:1});
+      const preview = [];
+      for(let i=1;i<rows.length;i++){
+        const row = rows[i];
+        if(!row) continue;
+        const conome = row[1] !== undefined ? String(row[1]).trim() : ''; // B
+        const code = row[2] !== undefined ? String(row[2]).trim() : '';   // C
+        const name = row[3] !== undefined ? String(row[3]).trim() : '';   // D
+        const valBRL = row[6] !== undefined ? toNumberFlexible(row[6]) : 0; // G
+        if(!code) continue;
+        const unitUSD = PTAX_USD ? (valBRL / PTAX_USD) : 0;
+        preview.push({ conome, code, name, valBRL: Number(valBRL), unitUSD: Number(unitUSD.toFixed(4)) });
+      }
+      lastImportPreview = preview;
+      renderImportPreview(preview);
+    };
+    reader.readAsBinaryString(f);
+  });
+
+  function renderImportPreview(preview){
+    if(!preview.length){ $('importPreview').innerHTML = '<div class="text-sm text-slate-500">Nenhuma linha válida encontrada.</div>'; return; }
+    const html = `<table class="w-full text-sm"><thead class="text-xs text-slate-500"><tr><th>Código</th><th>Alias (B)</th><th>Nome</th><th>BRL</th><th>USD</th></tr></thead><tbody>${preview.map(p=>`<tr class="border-t"><td class="py-1">${esc(p.code)}</td><td class="py-1">${esc(p.conome)}</td><td class="py-1">${esc(p.name)}</td><td class="py-1">R$ ${Number(p.valBRL).toFixed(2)}</td><td class="py-1">USD ${Number(p.unitUSD).toFixed(4)}</td></tr>`).join('')}</tbody></table>`;
+    $('importPreview').innerHTML = html;
+  }
+
+  $('btnSaveImport').addEventListener('click', ()=>{
+    if(!lastImportPreview.length) return alert('Nenhum preview para salvar. Faça o preview antes.');
+    const prods = read(KEY_PRODUCTS);
+    lastImportPreview.forEach(p=>{
+      const idx = prods.findIndex(x=>x.code === p.code);
+      if(idx === -1) prods.push({ code: p.code, conome: p.conome, name: p.name, weight: 0, unitPrice: Number(p.unitUSD.toFixed(4)), originalBRL: Number(p.valBRL) });
+      else prods[idx] = {...prods[idx], conome: p.conome, name: p.name, unitPrice: Number(p.unitUSD.toFixed(4)), originalBRL: Number(p.valBRL) };
+    });
+    save(KEY_PRODUCTS, prods);
+    alert('Produtos importados com sucesso: ' + lastImportPreview.length);
+    lastImportPreview = [];
+    $('importPreview').innerHTML = '';
+    closeProductModal(); renderProductsForList(); renderProductsDropdowns(); renderOrdersTable(); renderDashboard();
+  });
+
+  // PRODUCT LIST
+  function openProductList(){ renderProductsForList(); $('modalProductList').classList.remove('hidden'); }
+  function closeProductList(){ $('modalProductList').classList.add('hidden'); }
+  function renderProductsForList(){
+    const prods = read(KEY_PRODUCTS);
+    const el = $('productListContent');
+    if(!prods.length){ el.innerHTML = '<div class="text-sm text-slate-500">Nenhum produto cadastrado.</div>'; return; }
+    el.innerHTML = prods.map(p=>`<div class="p-3 border-b flex items-center justify-between"><div><div class="font-medium">${esc(p.name)}</div><div class="text-xs text-slate-500">${esc(p.code)} • USD ${Number(p.unitPrice||0).toFixed(4)}</div></div><div class="flex gap-2"><button onclick="openProductModal('${p.code}')" class="px-2 py-1 bg-yellow-100 rounded">Editar</button><button onclick="viewProduct('${p.code}')" class="px-2 py-1 bg-slate-100 rounded">Abrir</button></div></div>`).join('');
+  }
+  function viewProduct(code){ closeProductList(); openProductModal(code); }
+
+  /* ========== ORDERS (create, open modal, save, add item, advance stage, proforma, generate) ========== */
+  function generateOrderId(){ const orders = read(KEY_ORDERS); return 'ORD-' + (orders.length + 1001); }
+
+  function openNewOrder(){
+    const id = generateOrderId(); const orders = read(KEY_ORDERS);
+    const order = { id, clientId:'', country:'', container:'', bl:'', eta:'', modal:'', responsible_email:'', items:[], status:'Criada', stages:[{name:'Criada', ts:nowISO()}], createdAt: nowISO(), proforma_note:'', history:[{ts:nowISO(), action:'Criada'}], generated:false, generatedAt:null, attachments:[] };
+    orders.push(order); save(KEY_ORDERS, orders);
+    showObsOnCreate = true;
+    openOrderModal(id, true);
+    renderOrdersTable(); renderDashboard();
+    return order;
+  }
+
+  function openOrderModal(orderId, isNew=false){
+    currentOpenOrderId = orderId;
+    showObsOnCreate = !!isNew;
+    const orders = read(KEY_ORDERS); const o = orders.find(x=>x.id===orderId);
+    if(!o) return alert('Ordem não encontrada.');
+    $('orderModalId').textContent = o.id; $('orderModalStatus').textContent = o.status;
+    renderClientsDropdownsForOrder();
+    $('order_id_edit').value = o.id;
+    $('order_client').value = o.clientId || '';
+    fillOrderClientInfo(o.clientId, true); // also sets country now
+    $('order_responsible_email').value = o.responsible_email || '';
+    $('order_country').value = o.country || '';
+    $('order_container').value = o.container || '';
+    $('order_bl').value = o.bl || '';
+    $('order_eta').value = o.eta ? new Date(o.eta).toISOString().slice(0,10) : '';
+    $('order_modal').value = o.modal || '';
+    $('order_proforma_lang').value = o.proforma_lang || 'pt';
+    $('order_proforma_note').value = o.proforma_note || '';
+    renderOrderItemsInModal(o.items || []);
+    computeTotalsModal();
+    renderOrderHistory(o);
+    // banner + attachments visibility
+    toggleGeneratedUI(o.generated);
+    $('modalOrder').classList.remove('hidden');
+
+    setTimeout(()=> attachClientSelectObserver(), 120);
+  }
+
+  function toggleGeneratedUI(isGenerated){
+    if(isGenerated){
+      $('orderNotGeneratedBanner').classList.add('hidden');
+      $('orderAttachmentsArea').classList.remove('hidden');
+    } else {
+      $('orderNotGeneratedBanner').classList.remove('hidden');
+      $('orderAttachmentsArea').classList.add('hidden');
+    }
+    // re-render attachments area if generated
+    if(isGenerated && currentOpenOrderId) renderAttachmentsForCurrentOrder();
+  }
+
+  function closeOrderModal(){ currentOpenOrderId=null; showObsOnCreate=false; $('modalOrder').classList.add('hidden'); renderOrdersTable(); renderDashboard(); }
+
+  function renderOrderHistory(order){
+    const box = $('orderHistory');
+    const hist = order.history || [];
+    if(!hist.length) box.innerHTML = '<div class="text-xs text-slate-400">Sem histórico</div>';
+    else box.innerHTML = hist.slice().reverse().map(h=>`<div>[${formatDateBR(h.ts)}] ${esc(h.action)} ${h.note?('- '+esc(h.note)) : ''}</div>`).join('');
+  }
+
+  function saveOrderFromModal(){
+    if(!currentOpenOrderId) return alert('Abra uma ordem para salvar.');
+    const orders = read(KEY_ORDERS); const orderIndex = orders.findIndex(x=>x.id===currentOpenOrderId); if(orderIndex===-1) return alert('Ordem não encontrada.');
+    const o = orders[orderIndex];
+    const newId = $('order_id_edit').value.trim(); if(!newId) return alert('Número da ordem não pode ficar vazio.');
+    if(newId !== o.id){
+      const other = orders.find(x=>x.id === newId);
+      if(other) return alert('Já existe outra ordem com esse número.');
+      o.id = newId;
+    }
+    o.clientId = $('order_client').value || '';
+    o.responsible_email = $('order_responsible_email').value.trim();
+    o.country = $('order_country').value.trim();
+    o.container = $('order_container').value.trim();
+    o.bl = $('order_bl').value.trim();
+    o.eta = $('order_eta').value ? new Date($('order_eta').value).toISOString() : '';
+    o.modal = $('order_modal').value || '';
+    o.proforma_lang = $('order_proforma_lang').value || 'pt';
+    o.proforma_note = $('order_proforma_note').value || '';
+    const rows = Array.from(document.querySelectorAll('#orderItemsBody tr'));
+    o.items = rows.map(r=>({ code: r.querySelector('.itm-code').value.trim(), name: r.querySelector('.itm-name').value.trim(), qty: Number(r.querySelector('.itm-qty').value) || 0, unitPrice: Number(r.querySelector('.itm-unit').value) || 0 }));
+    o.history = o.history || []; o.history.push({ ts: nowISO(), action: 'Atualizado', note: 'Ordem atualizada via modal' });
+    // keep generated flag as-is (if already generated remains generated)
+    orders[orderIndex] = o;
+    save(KEY_ORDERS, orders);
+    showToast('Ordem salva.');
+    computeTotalsModal(); renderOrdersTable(); renderDashboard();
+  }
+  $('btnOrderSave').addEventListener('click', saveOrderFromModal);
+
+  function renderOrderItemsInModal(items){
+    const tbody = $('orderItemsBody'); tbody.innerHTML = '';
+    (items||[]).forEach((it)=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="py-2"><input class="itm-code p-1 border rounded w-full" value="${esc(it.code||'')}" /></td>
+        <td class="py-2"><input class="itm-name p-1 border rounded w-full" value="${esc(it.name||'')}" /></td>
+        <td class="py-2"><input type="number" min="1" class="itm-qty p-1 border rounded w-20" value="${Number(it.qty||1)}" /></td>
+        <td class="py-2"><input type="number" step="0.0001" class="itm-unit p-1 border rounded w-40" value="${Number(it.unitPrice||0).toFixed(4)}" /></td>
+        <td class="py-2 text-right pr-4"><div class="itm-total">USD ${fmtUSD2((Number(it.qty||0) * Number(it.unitPrice||0)))}</div></td>
+        <td class="py-2"><button class="btn-remove-item px-2 py-1 bg-red-500 text-white rounded">Remover</button></td>
+      `;
+      tbody.appendChild(tr);
+      tr.querySelector('.itm-qty').addEventListener('input', ()=> { updateRowTotal(tr); computeTotalsModal(); });
+      tr.querySelector('.itm-unit').addEventListener('input', ()=> { updateRowTotal(tr); computeTotalsModal(); });
+      tr.querySelector('.itm-code').addEventListener('blur', ()=> {
+        const code = tr.querySelector('.itm-code').value.trim(); if(!code) return;
+        const p = read(KEY_PRODUCTS).find(x=>x.code===code);
+        if(p){ tr.querySelector('.itm-name').value = p.name||''; tr.querySelector('.itm-unit').value = Number(p.unitPrice||0).toFixed(4); updateRowTotal(tr); computeTotalsModal(); }
+      });
+      tr.querySelector('.btn-remove-item').addEventListener('click', ()=> { tr.remove(); computeTotalsModal(); });
+    });
+  }
+  function updateRowTotal(tr){ const qty = Number(tr.querySelector('.itm-qty').value)||0; const unit = Number(tr.querySelector('.itm-unit').value)||0; tr.querySelector('.itm-total').textContent = 'USD ' + fmtUSD2(qty * unit); }
+
+  function computeTotalsModal(){
+    const rows = Array.from(document.querySelectorAll('#orderItemsBody tr'));
+    let total = 0; rows.forEach(r => { const qty = Number(r.querySelector('.itm-qty').value)||0; const unit = Number(r.querySelector('.itm-unit').value)||0; total += qty * unit; });
+    $('modalOrderTotalUSD').textContent = 'USD ' + fmtUSD2(total);
+    $('modalTotalUSDText').textContent = 'USD ' + fmtUSD2(total);
+    $('modalTotalBRLText').textContent = 'R$ ' + fmtBR4(total * PTAX_USD);
+  }
+
+  // add product modal
+  $('btnAddProductToOrder').addEventListener('click', ()=>{
+    if(!currentOpenOrderId) return alert('Abra uma ordem antes.');
+    $('addprod_code').value=''; $('addprod_name').value=''; $('addprod_qty').value='1'; $('addprod_unit').value='';
+    $('modalAddProduct').classList.remove('hidden');
+  });
+  $('btnAddprodCancel').addEventListener('click', ()=> $('modalAddProduct').classList.add('hidden'));
+  $('addprod_code').addEventListener('blur', ()=> {
+    const code = $('addprod_code').value.trim(); if(!code) return;
+    const p = read(KEY_PRODUCTS).find(x=>x.code===code);
+    if(p){ $('addprod_name').value = p.name || ''; $('addprod_unit').value = Number(p.unitPrice||0).toFixed(4); }
+  });
+  $('btnAddprodConfirm').addEventListener('click', ()=>{
+    if(!currentOpenOrderId) return alert('Abra uma ordem antes.');
+    const code = $('addprod_code').value.trim(); if(!code) return alert('Informe código.');
+    const name = $('addprod_name').value.trim(); const qty = Number($('addprod_qty').value) || 1; const unit = Number($('addprod_unit').value) || 0;
+    const orders = read(KEY_ORDERS); const idx = orders.findIndex(x=>x.id===currentOpenOrderId); if(idx===-1) return alert('Ordem não encontrada.');
+    orders[idx].items = orders[idx].items || []; orders[idx].items.push({ code, name, qty, unitPrice: unit }); orders[idx].history = orders[idx].history || []; orders[idx].history.push({ ts: nowISO(), action: `Item adicionado: ${code}`, note: `qtd ${qty}` });
+    save(KEY_ORDERS, orders);
+    renderOrderItemsInModal(orders[idx].items); computeTotalsModal(); $('modalAddProduct').classList.add('hidden'); renderOrdersTable(); renderDashboard();
+  });
+
+  /* advance stage */
+  $('btnOpenAdvance').addEventListener('click', ()=>{
+    if(!currentOpenOrderId) return alert('Abra uma ordem.');
+    const orders = read(KEY_ORDERS); const o = orders.find(x=>x.id===currentOpenOrderId);
+    if(!o) return alert('Ordem não encontrada.');
+    $('advanceOrderId').textContent = o.id;
+    const modalType = o.modal || 'Rodoviário';
+    const container = $('advanceStagesBox'); container.innerHTML = '';
+    let options = [];
+    if(modalType === 'Marítimo' || modalType === 'Aéreo'){
+      if(modalType === 'Marítimo') options = ['Saindo da Fábrica','Chegando no Porto do Emitente','Chegando no Porto Destinatário','Em Rota para o Cliente','No Cliente'];
+      else options = ['Saindo da Fábrica','Chegando no Aeroporto do Emitente','Chegando no Aeroporto Destinatário','Em Rota para o Cliente','No Cliente'];
+    } else {
+      options = ['Saindo da Fábrica','Chegando na Fronteira','Saiu da Fronteira','A caminho do Destinatário','Chegou no Destinatário'];
+    }
+    container.innerHTML = options.map((o,i)=>`<div class="mb-2"><label class="inline-flex items-center gap-2"><input type="checkbox" class="advance-stage" value="${esc(o)}" /> <span class="text-sm">${esc(o)}</span></label></div>`).join('');
+    $('advance_date').value = new Date().toISOString().slice(0,10);
+    $('advance_obs').value = '';
+    $('modalAdvance').classList.remove('hidden');
+  });
+
+  function closeAdvanceModal(){ $('modalAdvance').classList.add('hidden'); }
+
+  $('btnAdvanceConfirm').addEventListener('click', async ()=>{
+    const orderId = $('advanceOrderId').textContent; const dateVal = $('advance_date').value;
+    if(!orderId) return alert('Ordem inválida.'); if(!dateVal) return alert('Informe a data do acontecimento.');
+    const selected = Array.from(document.querySelectorAll('.advance-stage:checked')).map(i=>i.value);
+    if(!selected.length) return alert('Selecione ao menos uma etapa.');
+    const obs = $('advance_obs').value.trim();
+
+    const orders = read(KEY_ORDERS); const idx = orders.findIndex(x=>x.id===orderId); if(idx===-1) return alert('Ordem não encontrada.');
+    const o = orders[idx];
+    const ts = new Date(dateVal).toISOString();
+    selected.forEach(s => { o.stages = o.stages || []; o.stages.push({ name: s, ts }); });
+    o.status = selected[selected.length-1];
+    o.history = o.history || []; o.history.push({ ts: nowISO(), action: `Avançou: ${selected.join(', ')}`, note: obs });
+    save(KEY_ORDERS, orders);
+
+    // visual animation: modal highlight + toast
+    const modalInner = $('modalOrderInner');
+    modalInner.classList.add('gen-anim');
+    showToast(`Ordem ${o.id} avançada: ${selected.join(', ')}`, 3500);
+
+    setTimeout(()=> { modalInner.classList.remove('gen-anim'); }, 1000);
+
+    // prepare emails
+    const client = (read(KEY_CLIENTS).find(c=>c.id===o.clientId) || {});
+    const emails = [];
+    if(o.responsible_email) emails.push(o.responsible_email);
+    if(client.email) emails.push(client.email);
+    if(client.seller_email) emails.push(client.seller_email);
+    const recipients = [...new Set(emails)].filter(Boolean);
+    const subject = 'ETAPA DO PROCESSO';
+    const body = `Ordem: ${o.id}\nEtapas avançadas: ${selected.join(', ')}\nData do acontecimento: ${formatDateBR(dateVal)}\nObservação: ${obs}\nStatus atual: ${o.status}`;
+
+    if(EMAILJS_USER_ID && EMAILJS_SERVICE_ID && EMAILJS_TEMPLATE_ID && window.emailjs && recipients.length){
+      try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, { to_email: recipients.join(','), subject, message: body });
+        showToast('Notificações enviadas por e-mail.', 3000);
+      } catch(e){
+        console.warn('EmailJS erro', e);
+        showToast('Falha ao enviar via EmailJS — abrindo mailto...', 3000);
+        window.location.href = `mailto:${encodeURIComponent(recipients.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      }
+    } else {
+      if(recipients.length) window.location.href = `mailto:${encodeURIComponent(recipients.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      else showToast('Nenhum e-mail configurado — histórico salvo localmente.', 3000);
+    }
+
+    closeAdvanceModal();
+    openOrderModal(o.id, false);
+    renderOrdersTable();
+    renderDashboard();
+  });
+
+  /* delete order */
+  $('btnOrderDelete').addEventListener('click', ()=> {
+    if(!currentOpenOrderId) return;
+    if(!confirm('Excluir ordem ' + currentOpenOrderId + '?')) return;
+    let orders = read(KEY_ORDERS); orders = orders.filter(x=>x.id!==currentOpenOrderId); save(KEY_ORDERS, orders);
+    closeOrderModal(); renderOrdersTable(); renderDashboard();
+  });
+
+  /* ========== GENERATE ORDER FLOW ========== */
+  $('btnOrderGenerate').addEventListener('click', ()=>{
+    if(!currentOpenOrderId) return alert('Abra uma ordem antes.');
+    const orders = read(KEY_ORDERS); const o = orders.find(x=>x.id===currentOpenOrderId);
+    if(!o) return alert('Ordem não encontrada.');
+    $('genOrderId').textContent = o.id;
+    const client = (read(KEY_CLIENTS).find(c=>c.id===o.clientId) || {});
+    $('genClientName').textContent = client.name || '-';
+    $('genDate').textContent = formatDateBR(new Date().toISOString());
+    $('modalGenerateConfirm').classList.remove('hidden');
+  });
+
+  function closeGenerateModal(){ $('modalGenerateConfirm').classList.add('hidden'); }
+
+  $('btnConfirmGenerate').addEventListener('click', async ()=>{
+    if(!currentOpenOrderId) return;
+    const orders = read(KEY_ORDERS); const idx = orders.findIndex(x=>x.id===currentOpenOrderId); if(idx===-1) return alert('Ordem não encontrada.');
+    const o = orders[idx];
+    o.generated = true;
+    o.generatedAt = nowISO();
+    o.history = o.history || []; o.history.push({ ts: nowISO(), action: 'Ordem Gerada', note: `Gerada por interface` });
+    save(KEY_ORDERS, orders);
+    closeGenerateModal();
+    toggleGeneratedUI(true);
+    // animate and toast
+    $('modalOrderInner').classList.add('gen-anim');
+    showToast('Ordem gerada com sucesso!', 3000);
+    setTimeout(()=> $('modalOrderInner').classList.remove('gen-anim'), 1200);
+    // send email
+    const client = (read(KEY_CLIENTS).find(c=>c.id===o.clientId) || {});
+    const recipients = [...new Set([o.responsible_email, client.email, client.seller_email].filter(Boolean))];
+    const subject = 'Ordem Gerada: ' + o.id;
+    const body = `A ordem ${o.id} foi gerada em ${formatDateBR(o.generatedAt)}.\nCliente: ${client.name || '-'}\nContainer: ${o.container || '-'}\nBL: ${o.bl || '-'}`;
+    if(EMAILJS_USER_ID && EMAILJS_SERVICE_ID && EMAILJS_TEMPLATE_ID && window.emailjs && recipients.length){
+      try {
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, { to_email: recipients.join(','), subject, message: body });
+        showToast('E-mail de geração enviado.', 2500);
+      } catch(e){
+        console.warn('EmailJS erro', e);
+        window.location.href = `mailto:${encodeURIComponent(recipients.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      }
+    } else {
+      if(recipients.length) window.location.href = `mailto:${encodeURIComponent(recipients.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+    renderOrdersTable();
+    renderDashboard();
+    // show attachments area now available
+    renderAttachmentsForCurrentOrder();
+  });
+
+  /* ========== ATTACHMENTS (when order generated) ========== */
+  $('btnUploadAttachments').addEventListener('click', ()=>{
+    if(!currentOpenOrderId) return alert('Abra uma ordem.');
+    const files = $('orderAttachmentsInput').files;
+    if(!files || !files.length) return alert('Escolha arquivos para upload.');
+    const orders = read(KEY_ORDERS); const idx = orders.findIndex(x=>x.id===currentOpenOrderId); if(idx===-1) return alert('Ordem não encontrada.');
+    const o = orders[idx];
+    o.attachments = o.attachments || [];
+    const promises = Array.from(files).map(f => new Promise((res, rej) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        o.attachments.push({ name: f.name, type: f.type, dataUrl: e.target.result, ts: nowISO() });
+        res();
+      };
+      reader.onerror = () => rej();
+      reader.readAsDataURL(f);
+    }));
+    Promise.all(promises).then(()=> {
+      save(KEY_ORDERS, orders);
+      $('orderAttachmentsInput').value = '';
+      renderAttachmentsForCurrentOrder();
+      showToast('Anexos salvos localmente.', 2000);
+    }).catch(()=> alert('Erro ao ler arquivos.'));
+  });
+
+  function renderAttachmentsForCurrentOrder(){
+    if(!currentOpenOrderId) return;
+    const orders = read(KEY_ORDERS); const o = orders.find(x=>x.id===currentOpenOrderId); if(!o) return;
+    const list = $('orderAttachmentsList'); list.innerHTML = '';
+    (o.attachments || []).forEach((a, i) => {
+      const div = document.createElement('div');
+      div.className = 'p-2 border rounded flex flex-col items-center gap-2';
+      const isImage = a.type && a.type.startsWith('image/');
+      const thumb = document.createElement(isImage ? 'img' : 'div');
+      if(isImage){ thumb.src = a.dataUrl; thumb.className = 'attachment-thumb'; } else { thumb.textContent = a.name.split('.').pop().toUpperCase(); thumb.className = 'attachment-thumb flex items-center justify-center text-xs'; }
+      const nameDiv = document.createElement('div'); nameDiv.className = 'text-xs text-slate-600'; nameDiv.textContent = a.name;
+      const btns = document.createElement('div'); btns.className = 'flex gap-1';
+      const view = document.createElement('button'); view.className = 'px-2 py-1 bg-slate-100 rounded text-xs'; view.textContent = 'Abrir'; view.onclick = ()=> window.open(a.dataUrl, '_blank');
+      const del = document.createElement('button'); del.className = 'px-2 py-1 bg-red-500 text-white rounded text-xs'; del.textContent = 'Excluir'; del.onclick = ()=>{
+        if(!confirm('Remover anexo?')) return;
+        o.attachments.splice(i,1); save(KEY_ORDERS, orders); renderAttachmentsForCurrentOrder();
+      };
+      btns.appendChild(view); btns.appendChild(del);
+      div.appendChild(thumb); div.appendChild(nameDiv); div.appendChild(btns);
+      list.appendChild(div);
+    });
+  }
+
+  /* ========== ORDERS TABLE (icones animados + color order id) ========== */
+  function renderOrdersTable(){
+    const orders = read(KEY_ORDERS);
+    const clients = read(KEY_CLIENTS);
+    const wrapper = $('ordersTableWrapper');
+    if(!orders.length){ wrapper.innerHTML = '<div class="p-4 text-sm text-slate-500">Nenhuma ordem.</div>'; return; }
+
+    let html = `<table class="w-full text-sm"><thead class="text-xs text-slate-500"><tr><th>Ordem</th><th>Cliente</th><th>ETA</th><th>Container</th><th>BL</th><th>Status</th><th>Valor (USD)</th><th>Ações</th></tr></thead><tbody>`;
+    orders.forEach(o=>{
+      const c = clients.find(x=>x.id===o.clientId) || {};
+      const total = (o.items||[]).reduce((s,it)=> s + (Number(it.qty||0) * Number(it.unitPrice||0)), 0);
+      const linkClass = o.generated ? 'order-link-set' : 'order-link-unset';
+      html += `<tr class="border-t">
+        <td class="py-2 font-mono"><a href="#" onclick="openOrderModal('${esc(o.id)}');return false;" class="${linkClass}">${esc(o.id)}</a></td>
+        <td class="py-2">${esc(c.name||'—')}</td>
+        <td class="py-2">${o.eta ? formatDateBR(o.eta) : '—'}</td>
+        <td class="py-2">${esc(o.container||'—')}</td>
+        <td class="py-2">${esc(o.bl||'—')}</td>
+        <td class="py-2">${esc(o.status||'—')}</td>
+        <td class="py-2">USD ${fmtUSD2(total)}</td>
+        <td class="py-2">
+          <div class="flex items-center gap-2">
+            <div class="icon-tooltip pulse">
+              <button class="icon-btn primary" data-id="${o.id}" data-act="advance" title="Avançar etapa" aria-label="Avançar etapa">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="tt">Avançar</div>
+            </div>
+
+            <div class="icon-tooltip">
+              <button class="icon-btn neutral" data-id="${o.id}" data-act="proforma" title="Gerar / Visualizar Proforma" aria-label="Proforma">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="tt">Proforma</div>
+            </div>
+
+            <div class="icon-tooltip">
+              <button class="icon-btn danger" data-id="${o.id}" data-act="delete" title="Excluir ordem" aria-label="Excluir ordem">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M3 6h18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M8 6v14a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              </button>
+              <div class="tt">Excluir</div>
+            </div>
+          </div>
+        </td>
+      </tr>`;
+    });
+    html += `</tbody></table>`;
+    wrapper.innerHTML = html;
+
+    // Re-attach action handlers
+    wrapper.querySelectorAll('button[data-act]').forEach(b=>{
+      const id = b.getAttribute('data-id'), act = b.getAttribute('data-act');
+      if(act==='advance') b.onclick = ()=> { openOrderModal(id); setTimeout(()=> $('btnOpenAdvance').click(), 200); };
+      if(act==='proforma') b.onclick = ()=> generateProformaPDF(id, 'pt');
+      if(act==='delete') b.onclick = ()=> { if(confirm('Excluir ordem ' + id + '?')){ let orders = read(KEY_ORDERS); orders = orders.filter(x=>x.id!==id); save(KEY_ORDERS, orders); renderOrdersTable(); renderDashboard(); } };
+    });
+  }
+
+  /* ========== DASHBOARD RENDER & CHARTS ========== */
+  let statusChart=null, temporalChart=null;
+  function renderDashboard(){
+    const orders = read(KEY_ORDERS);
+    $('kpiTotalOrders').textContent = orders.length;
+    const delayed = orders.filter(o=>o.status === 'Em Atraso').length; $('kpiDelayed').textContent = delayed;
+    const revenue = orders.reduce((s,o)=> s + (o.items ? o.items.reduce((si,it)=> si + (Number(it.qty||0)*Number(it.unitPrice||0)),0) : 0), 0);
+    $('kpiRevenue').textContent = 'USD ' + fmtUSD2(revenue);
+    const doneTimes = orders.filter(o=> o.status === 'Desembarcado/Delivered' && o.stages && o.stages.length > 1).map(o=>{
+      const start = new Date(o.stages[0].ts); const end = new Date(o.stages[o.stages.length-1].ts);
+      const days = Math.round((end - start)/(1000*60*60*24)); return days >= 0 ? days : 0;
+    });
+    const avg = doneTimes.length ? (doneTimes.reduce((s,t)=>s+t,0)/doneTimes.length).toFixed(1) : 0; $('kpiAvgTime').textContent = `${avg} dias`;
+
+    const statusCounts = {}; STAGES.forEach(s=> statusCounts[s]=0); orders.forEach(o=> statusCounts[o.status] = (statusCounts[o.status]||0) +1);
+    const labels = Object.keys(statusCounts).filter(k=>statusCounts[k]>0); const values = labels.map(l=>statusCounts[l]);
+
+    if(statusChart) statusChart.destroy();
+    statusChart = new Chart($('statusChart'), { type:'doughnut', data:{ labels, datasets:[{ data: values, backgroundColor:['#0EA5A4','#7C3AED','#F97316','#EF4444','#10B981','#FBBF24','#6B7280'] }] }, options:{ responsive:true, maintainAspectRatio:false } });
+
+    const months={}; orders.forEach(o=>{ if(!o.createdAt) return; const d=new Date(o.createdAt); const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; months[key]=(months[key]||0)+1; });
+    const sorted = Object.keys(months).sort(); const lab = sorted.map(k=>{const [y,m]=k.split('-'); return new Date(y,m-1).toLocaleString('pt-BR',{month:'short', year:'numeric'});}); const dataCounts = sorted.map(k=>months[k]);
+    if(temporalChart) temporalChart.destroy();
+    temporalChart = new Chart($('temporalChart'), { type:'line', data:{ labels: lab, datasets:[{ label:'Ordens', data: dataCounts, borderColor:'#0EA5A4', backgroundColor:'#0EA5A433', fill:true, tension:0.3 }] }, options:{ responsive:true, maintainAspectRatio:false } });
+
+    const recent = orders.slice().reverse().slice(0,10);
+    $('recentOrdersList').innerHTML = recent.map(o=>{ const client = (read(KEY_CLIENTS).find(c=>c.id===o.clientId)||{}).name||'-'; return `<div class="p-3 bg-white rounded-md flex items-center justify-between"><div><div class="text-sm font-medium">${esc(o.id)} — ${esc(client)}</div><div class="text-xs text-slate-500">${esc(o.container||'—')} • ${esc(o.bl||'—')} • ${esc(o.status||'—')}</div></div><div class="text-sm text-right"><div>USD ${fmtUSD2((o.items||[]).reduce((s,it)=> s + (Number(it.qty||0) * Number(it.unitPrice||0)),0))}</div><div class="text-xs text-slate-400">${o.createdAt ? formatDateBR(o.createdAt) : ''}</div></div></div>`; }).join('');
+  }
+
+  /* ========== CLIENTS dropdown helper ========== */
+  function renderClientsDropdownsForOrder(){ const sel = $('order_client'); if(!sel) return; const clients = read(KEY_CLIENTS); sel.innerHTML = '<option value="">-- selecione --</option>' + clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''); }
+  function fillOrderClientInfo(clientId, fillCountryOnly=false){
+    const c = read(KEY_CLIENTS).find(x=>x.id===clientId);
+    const box = $('orderClientInfo');
+    if(!c){ box.innerHTML = '<div class="text-sm text-slate-500">Nenhum cliente selecionado</div>'; return; }
+    // fill right-side info and country auto fill
+    box.innerHTML = `<div class="text-sm font-medium">${esc(c.name)}</div><div class="text-xs text-slate-500">${esc(c.address||'')} • ${esc(c.city||'')} / ${esc(c.country||'')}</div><div class="text-xs text-slate-500">Responsável: ${esc(c.responsible||'')} — Vendedor: ${esc(c.seller||'')}</div>${c.notes ? `<div class="mt-2 p-2 bg-white border rounded text-sm"><strong>Observações:</strong><div class="text-xs mt-1">${esc(c.notes)}</div></div>` : ''}`;
+    // set country field automatically
+    $('order_country').value = c.country || '';
+    // when creating new order, show observation modal/marquee
+    if(showObsOnCreate && c.notes && c.notes.trim()){
+      showClientObservation(c.id);
+      // push history on client that observation was shown
+      const clients = read(KEY_CLIENTS), idx = clients.findIndex(x=>x.id===c.id);
+      if(idx !== -1){ clients[idx].history = clients[idx].history || []; clients[idx].history.push({ ts: nowISO(), action: 'Observação exibida ao criar ordem' }); save(KEY_CLIENTS, clients); }
+      showObsOnCreate = false;
+    }
+  }
+
+  /* attach client select observer to show country automatically */
+  function attachClientSelectObserver(){
+    const sel = $('order_client');
+    if(!sel) return;
+    const newSel = sel.cloneNode(true);
+    sel.parentNode.replaceChild(newSel, sel);
+    newSel.addEventListener('change', (e) => {
+      const clientId = e.target.value;
+      fillOrderClientInfo(clientId);
+    });
+  }
+
+  /* ========== PROFORMA PDF ========== */
+  function generateProformaPDF(orderId, lang='pt'){
+    const { jsPDF } = window.jspdf;
+    const orders = read(KEY_ORDERS); const clients = read(KEY_CLIENTS);
+    const order = orders.find(o=>o.id===orderId); if(!order) return alert('Ordem não encontrada.');
+    const client = clients.find(c=>c.id===order.clientId) || {};
+    const exporter = { name:'GK ABRASIVOS LTDA', address:'AV. PRESIDENTE TANCREDO DE ALMEIDA NEVES, 4466 SALA 1', district:'JARDIM ANCHIETA', city:'FERRAZ DE VASCONCELOS - SP', cep:'CEP 08560-460' };
+    const L = {
+      pt:{ title:'PROFORMA DE EXPORTAÇÃO', exporter:'EXPORTADOR', importer:'IMPORTADOR', desc:'Descrição', qty:'Qtd', unit:'Valor Unit. (USD)', total:'Total (USD)', invoiceTotal:'Valor Total', currencyBRL:'Valor Total (BRL)', note:'Observação' },
+      es:{ title:'PROFORMA DE EXPORTACIÓN', exporter:'EXPORTADOR', importer:'IMPORTADOR', desc:'Descripción', qty:'Cant', unit:'Valor Unit. (USD)', total:'Total (USD)', invoiceTotal:'Valor Total', currencyBRL:'Valor Total (BRL)', note:'Observación' },
+      en:{ title:'EXPORT PROFORMA INVOICE', exporter:'EXPORTER', importer:'IMPORTER', desc:'Description', qty:'Qty', unit:'Unit Price (USD)', total:'Total (USD)', invoiceTotal:'Total Amount', currencyBRL:'Total (BRL)', note:'Note' }
+    };
+    const S = L[lang] || L.pt;
+    const doc = new jsPDF({ unit:'pt', format:'a4' });
+    const margin = 40; let y = margin;
+    doc.setFontSize(18); doc.setFont(undefined, 'bold'); doc.text(S.title, margin, y); y += 22;
+    doc.setFontSize(10); doc.setFont(undefined,'normal');
+    const exporterX = 240;
+    doc.text(`${S.exporter}:`, exporterX, y); doc.text(exporter.name, exporterX, y+12); doc.text(exporter.address, exporterX, y+24); doc.text(`${exporter.district} - ${exporter.city}`, exporterX, y+36); doc.text(exporter.cep, exporterX, y+48);
+
+    const rightX = 40;
+    doc.text(`${S.importer}:`, rightX, y); doc.text(client.name || '-', rightX, y+12); if(client.address) doc.text(client.address, rightX, y+24);
+    doc.text(`${client.city || '-'} • ${client.country || '-'}`, rightX, y+36); if(client.email) doc.text('E-mail: ' + client.email, rightX, y+48);
+    y += 70;
+
+    doc.setFontSize(10);
+    doc.text(`Ordem: ${order.id}`, margin, y); doc.text(`Container: ${order.container || '-'}`, margin+220, y);
+    y += 14;
+    doc.text(`BL: ${order.bl || '-'}`, margin, y); doc.text(`ETA: ${order.eta ? formatDateBR(order.eta) : '-'}`, margin+220, y);
+    y += 20;
+
+    const rows = (order.items||[]).map(it=>[ it.code || '-', it.name || '-', String(it.qty||0), fmtUSD4(it.unitPrice||0), fmtUSD2((Number(it.qty||0) * Number(it.unitPrice||0))) ]);
+    doc.autoTable({
+      startY: y,
+      head: [['Código', S.desc, S.qty, S.unit, S.total]],
+      body: rows,
+      styles: { fontSize:9, cellPadding:6 },
+      headStyles: { fillColor: [124,58,237], textColor: 255, halign:'center' },
+      theme: 'grid',
+      columnStyles: { 1: { cellWidth: 220 }, 4: { halign:'right' }, 3:{ halign:'right' }, 2:{ halign:'center' } }
+    });
+
+    const lastY = doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : y + 100;
+    const totalUSD = (order.items||[]).reduce((s,it)=> s + (Number(it.qty||0) * Number(it.unitPrice||0)), 0);
+    const totalBRL = totalUSD * PTAX_USD;
+    doc.setFontSize(11); doc.text(`${S.invoiceTotal}: USD ${fmtUSD2(totalUSD)}`, margin, lastY + 14);
+    doc.text(`${S.currencyBRL}: R$ ${fmtBR4(totalBRL)}`, margin, lastY + 32);
+
+    if(order.proforma_note && order.proforma_note.trim()){
+      const noteY = lastY + 56;
+      doc.setDrawColor(220); doc.setFillColor(245);
+      doc.rect(margin, noteY-6, doc.internal.pageSize.getWidth() - margin*2, 40, 'F');
+      doc.setFontSize(10); doc.text(`${S.note}:`, margin+6, noteY+6);
+      doc.setFontSize(9);
+      const split = doc.splitTextToSize(order.proforma_note, doc.internal.pageSize.getWidth() - margin*2 - 12);
+      doc.text(split, margin+6, noteY+20);
+    }
+
+    const footerY = doc.internal.pageSize.getHeight() - 60;
+    doc.setFontSize(9); doc.text(`Emitido em: ${formatDateBR(new Date().toISOString())}`, margin, footerY);
+    doc.save(`${order.id}_proforma_${lang}.pdf`);
+  }
+
+  /* ========== CLIENT OBSERVATION (marquee + modal) ========== */
+  function showClientObservation(clientId){
+    const clients = read(KEY_CLIENTS);
+    const client = clients.find(c => c.id === clientId);
+    const notes = client && client.notes ? String(client.notes).trim() : '';
+    if(!notes) return;
+    $('clientObsContent').innerHTML = esc(notes).replace(/\n/g,'<br>');
+    $('modalClientObs') && $('modalClientObs').classList.remove('hidden');
+
+    const marquee = $('clientMarquee');
+    const marqueeContent = $('clientMarqueeContent');
+    marqueeContent.innerHTML = `🔔 Observação cliente (${esc(client.name||'')}) — ${esc(notes)}`;
+    marquee.classList.remove('hidden');
+
+    marqueeContent.style.animation = 'none';
+    void marqueeContent.offsetWidth;
+    marqueeContent.style.animation = '';
+
+    if(marquee._timeout) clearTimeout(marquee._timeout);
+    marquee._timeout = setTimeout(()=> { hideClientMarquee(); }, 8000);
+  }
+  function closeClientObs(){ $('modalClientObs') && $('modalClientObs').classList.add('hidden'); }
+  function hideClientMarquee(){ const marquee = $('clientMarquee'); marquee.classList.add('hidden'); if(marquee._timeout){ clearTimeout(marquee._timeout); marquee._timeout=null; } }
+
+  /* ========== SEARCH (top) ========== */
+  $('searchInput') && $('searchInput').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    const orders = read(KEY_ORDERS);
+    const filtered = orders.filter(o => {
+      return o.id.toLowerCase().includes(q) || (o.container||'').toLowerCase().includes(q) || (o.bl||'').toLowerCase().includes(q) || ((read(KEY_CLIENTS).find(c=>c.id===o.clientId)||{}).name||'').toLowerCase().includes(q);
+    });
+    const wrapper = $('ordersTableWrapper');
+    if(!filtered.length) { wrapper.innerHTML = '<div class="p-4 text-sm text-slate-500">Nenhuma ordem encontrada.</div>'; return; }
+    let html = `<table class="w-full text-sm"><thead class="text-xs text-slate-500"><tr><th>Ordem</th><th>Cliente</th><th>ETA</th><th>Container</th><th>BL</th><th>Status</th><th>Valor (USD)</th><th>Ações</th></tr></thead><tbody>`;
+    filtered.forEach(o=>{ const c = (read(KEY_CLIENTS).find(x=>x.id===o.clientId)||{}).name || '-'; const total = (o.items||[]).reduce((s,it)=> s + (Number(it.qty||0) * Number(it.unitPrice||0)), 0);
+      const linkClass = o.generated ? 'order-link-set' : 'order-link-unset';
+      html += `<tr class="border-t"><td class="py-2"><a href="#" onclick="openOrderModal('${esc(o.id)}');return false;" class="${linkClass}">${esc(o.id)}</a></td><td class="py-2">${esc(c)}</td><td class="py-2">${o.eta ? formatDateBR(o.eta) : '-'}</td><td>${esc(o.container||'-')}</td><td>${esc(o.bl||'-')}</td><td>${esc(o.status||'-')}</td><td>USD ${fmtUSD2(total)}</td><td><button data-id="${o.id}" class="px-2 py-1 bg-brand-500 text-white rounded">Abrir</button></td></tr>`; });
+    html += `</tbody></table>`; wrapper.innerHTML = html;
+    wrapper.querySelectorAll('button').forEach(b=> b.addEventListener('click', ()=> openOrderModal(b.getAttribute('data-id'))));
+  });
+
+  /* ========== UTIL: toast ========== */
+  function showToast(msg, ms=2500){
+    const t = $('toast');
+    t.textContent = msg; t.classList.add('show');
+    setTimeout(()=> { t.classList.remove('show'); }, ms);
+  }
+
+  /* ========== INITIAL BOOT ========== */
+  seedIfEmpty();
+  fetchPTAXToday();
+  renderClientsDropdownsForOrder();
+  renderOrdersTable();
+  renderDashboard();
+
+  // Expose some functions for debugging or manual use
+  window.showClientObservation = showClientObservation;
+  window.closeClientObs = closeClientObs;
+  window.hideClientMarquee = hideClientMarquee;
+  </script>
+</body>
+</html>
